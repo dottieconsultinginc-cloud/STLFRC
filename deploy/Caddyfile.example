@@ -1,0 +1,7 @@
+# Caddy gets and renews the HTTPS certificate automatically.
+# Point your domain's DNS at this machine, then: sudo cp to /etc/caddy/Caddyfile
+incidents.example.org {
+	reverse_proxy 127.0.0.1:8080 {
+		flush_interval -1
+	}
+}

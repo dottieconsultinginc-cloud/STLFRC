@@ -1,0 +1,15 @@
+[Unit]
+Description=STLFRC incident map web app
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=stlfrc
+EnvironmentFile=/etc/stlfrc/env
+ExecStart=/opt/stlfrc/.venv/bin/stlfrc -c /etc/stlfrc/config.toml web
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

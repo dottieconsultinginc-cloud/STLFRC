@@ -1,7 +1,7 @@
-"""Watch trunk-recorder output, transcribe calls, and alert on matches.
+"""Watch trunk-recorder output, transcribe calls, build incidents and alert.
 
 trunk-recorder writes each call as an audio file plus a JSON sidecar with
-the same name, under <captureDir>/<system>/<year>/<month>/<day>/.
+the same name, under <captureDir>/<system shortName>/<year>/<month>/<day>/.
 """
 
 from __future__ import annotations
@@ -10,12 +10,12 @@ import json
 import logging
 import time
 from dataclasses import dataclass
-from datetime import datetime
 from pathlib import Path
 
 from . import groupme
 from .config import Config
-from .matcher import Cooldown, Match, find_matches
+from .incidents import CallInfo, IncidentEngine, format_alert
+from .matcher import find_matches
 
 log = logging.getLogger("stlfrc")
 
@@ -26,10 +26,11 @@ AUDIO_EXTS = (".m4a", ".wav", ".mp3")
 class Call:
     json_path: Path
     audio_path: Path
+    system: str
     talkgroup: int
-    talkgroup_name: str
     start_time: float
     length: float
+    tag: str = ""
 
 
 def load_call(json_path: Path, config: Config) -> Call | None:
@@ -43,62 +44,58 @@ def load_call(json_path: Path, config: Config) -> Call | None:
     )
     if audio is None:
         return None
-    tg = int(meta.get("talkgroup", 0))
-    name = (
-        config.talkgroups.get(tg)
-        or meta.get("talkgroup_tag")
-        or meta.get("talkgroup_description")
-        or f"TG {tg}"
-    )
+    try:
+        rel = json_path.relative_to(config.capture_dir).parts
+        system = rel[0] if len(rel) > 1 else ""
+    except ValueError:
+        system = ""
     return Call(
         json_path=json_path,
         audio_path=audio,
-        talkgroup=tg,
-        talkgroup_name=name,
+        system=system or meta.get("short_name", "") or "default",
+        talkgroup=int(meta.get("talkgroup", 0)),
         start_time=float(meta.get("start_time", time.time())),
         length=float(meta.get("call_length", 0)),
+        tag=meta.get("talkgroup_tag") or meta.get("talkgroup_description") or "",
     )
 
 
-def format_alert(call: Call, matches: list[Match], text: str, config: Config) -> str:
-    when = datetime.fromtimestamp(call.start_time).strftime("%H:%M:%S")
-    rules = ", ".join(sorted({m.rule for m in matches}))
-    lines = [
-        f"🚒 {rules.upper()} – {call.talkgroup_name} at {when}",
-        f'"{text}"',
-    ]
-    if config.audio_base_url:
-        rel = call.audio_path.relative_to(config.capture_dir).as_posix()
-        lines.append(f"Audio: {config.audio_base_url.rstrip('/')}/{rel}")
-    lines.append("(Auto-transcribed – listen before responding)")
-    return "\n".join(lines)
-
-
 class Processor:
-    def __init__(self, config: Config, transcriber, sender=groupme.send):
+    def __init__(self, config: Config, transcriber, db, engine: IncidentEngine, sender=groupme.send):
         self.config = config
         self.transcriber = transcriber
+        self.db = db
+        self.engine = engine
         self.sender = sender
-        self.cooldown = Cooldown(config.cooldown_seconds)
 
     def process(self, call: Call) -> str | None:
         """Handle one call. Returns the alert text if one was sent."""
         cfg = self.config
-        if cfg.talkgroups and call.talkgroup not in cfg.talkgroups:
+        tg_name = cfg.talkgroup_name(call.system, call.talkgroup)
+        if tg_name is None:
             return None
         if call.length and call.length < cfg.min_call_seconds:
             return None
         text = self.transcriber.transcribe(str(call.audio_path))
-        log.info("[%s] %s", call.talkgroup_name, text)
+        area = cfg.system_for(call.system).area
+        log.info("[%s] %s", tg_name, text)
+        try:
+            audio = call.audio_path.relative_to(cfg.capture_dir).as_posix()
+        except ValueError:
+            audio = None
+        matches = find_matches(text, call.talkgroup, cfg.rules) if text else []
+        call_id = self.db.add_call(
+            system=call.system, area=area, talkgroup=call.talkgroup, tg_name=tg_name,
+            start_time=call.start_time, length=call.length, audio=audio, transcript=text,
+            rules=[m.rule for m in matches],
+        )
         if not text:
             return None
-        matches = [
-            m for m in find_matches(text, call.talkgroup, cfg.rules)
-            if self.cooldown.allow(m.rule, call.talkgroup)
-        ]
-        if not matches:
+        info = CallInfo(call_id, call.system, area, call.talkgroup, tg_name, call.start_time, text)
+        outcome = self.engine.handle(info, matches)
+        if not outcome.alert:
             return None
-        alert = format_alert(call, matches, text, cfg)
+        alert = format_alert(outcome.incident, info, cfg.web.base_url, update=outcome.update)
         try:
             self.sender(cfg.groupme_bot_id, alert)
             log.warning("ALERT sent: %s", alert.splitlines()[0])
@@ -140,6 +137,7 @@ class Watcher:
                 alerted = self.processor.process(call) is not None
             except Exception:
                 log.exception("Error processing %s", json_path)
+            self.processor.db.set_meta("last_call", time.time())
             if self.health:
                 # Any recorded call proves the radio chain is alive, even on
                 # talkgroups we don't transcribe.

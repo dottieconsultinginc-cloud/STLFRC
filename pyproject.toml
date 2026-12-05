@@ -7,13 +7,22 @@ name = "stlfrc"
 version = "0.1.0"
 description = "Automated scanner monitoring and GroupMe alerts for the fire canteen"
 requires-python = ">=3.11"
-dependencies = ["faster-whisper>=1.0"]
+dependencies = [
+  "faster-whisper>=1.0",
+  "fastapi>=0.110",
+  "uvicorn>=0.29",
+  "itsdangerous>=2.1",
+]
 
 [project.optional-dependencies]
-test = ["pytest>=8"]
+ai = ["anthropic>=2.17"]
+test = ["pytest>=8", "httpx>=0.27"]
 
 [project.scripts]
 stlfrc = "stlfrc.cli:main"
 
 [tool.setuptools]
 packages = ["stlfrc"]
+
+[tool.setuptools.package-data]
+stlfrc = ["static/*.html", "static/vendor/leaflet/*", "static/vendor/leaflet/images/*"]

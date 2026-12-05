@@ -1,25 +1,14 @@
 import json
 import os
 import time
-from pathlib import Path
 
 import pytest
+from conftest import FakeGeocoder
 
-from stlfrc.config import load_config
-from stlfrc.matcher import Cooldown, find_matches
+from stlfrc.addresses import RegexExtractor
+from stlfrc.incidents import IncidentEngine
+from stlfrc.matcher import find_matches
 from stlfrc.pipeline import Processor, Watcher, load_call
-
-ROOT = Path(__file__).resolve().parent.parent
-
-
-@pytest.fixture
-def cfg(tmp_path):
-    c = load_config(ROOT / "config.example.toml")
-    c.capture_dir = tmp_path / "audio"
-    c.capture_dir.mkdir()
-    c.state_file = tmp_path / "state" / "processed.txt"
-    c.groupme_bot_id = "test-bot"
-    return c
 
 
 @pytest.mark.parametrize(
@@ -46,16 +35,6 @@ def test_rules_ignore_routine_traffic(cfg, text):
     assert find_matches(text, 0, cfg.rules) == []
 
 
-def test_cooldown():
-    now = [0.0]
-    cd = Cooldown(120, clock=lambda: now[0])
-    assert cd.allow("canteen", 1)
-    assert not cd.allow("canteen", 1)
-    assert cd.allow("canteen", 2)  # different talkgroup
-    now[0] = 121
-    assert cd.allow("canteen", 1)
-
-
 class FakeTranscriber:
     def __init__(self, text):
         self.text = text
@@ -64,8 +43,8 @@ class FakeTranscriber:
         return self.text
 
 
-def write_call(dirpath, name, talkgroup=1234, length=5.0):
-    d = dirpath / "stlco" / "2026" / "11" / "21"
+def write_call(dirpath, name, talkgroup=54755, length=5.0, system="slater"):
+    d = dirpath / system / "2026" / "12" / "05"
     d.mkdir(parents=True, exist_ok=True)
     (d / f"{name}.m4a").write_bytes(b"fake")
     j = d / f"{name}.json"
@@ -73,41 +52,46 @@ def write_call(dirpath, name, talkgroup=1234, length=5.0):
     return j
 
 
-def test_processor_sends_alert(cfg):
+def make_processor(cfg, db, text, sent):
+    engine = IncidentEngine(db, FakeGeocoder(), RegexExtractor())
+    return Processor(cfg, FakeTranscriber(text), db, engine, sender=lambda b, t: sent.append((b, t)))
+
+
+def test_processor_sends_alert_with_map_link(cfg, db):
     sent = []
-    cfg.talkgroups = {1234: "County Fire Dispatch"}
-    cfg.audio_base_url = "https://example.org/audio"
-    j = write_call(cfg.capture_dir, "call1")
-    proc = Processor(cfg, FakeTranscriber("Command requesting the canteen"), sender=lambda b, t: sent.append((b, t)))
-    proc.process(load_call(j, cfg))
+    cfg.web.base_url = "https://map.example"
+    proc = make_processor(cfg, db, "Command requesting the canteen", sent)
+    call = load_call(write_call(cfg.capture_dir, "call1"), cfg)
+    assert call.system == "slater"
+    proc.process(call)
     assert len(sent) == 1
     bot, text = sent[0]
     assert bot == "test-bot"
-    assert "CANTEEN REQUEST" in text and "County Fire Dispatch" in text
-    assert "https://example.org/audio/stlco/2026/11/21/call1.m4a" in text
+    assert "CANTEEN REQUESTED" in text and "South Fire Dispatch" in text and "https://map.example/?i=" in text
+    stored = db.recent_calls()
+    assert stored[0]["audio"] == "slater/2026/12/05/call1.m4a" and stored[0]["incident_id"]
 
 
-def test_processor_skips_other_talkgroups_and_short_calls(cfg):
+def test_processor_skips_other_talkgroups_and_short_calls(cfg, db):
     sent = []
-    cfg.talkgroups = {1234: "County Fire Dispatch"}
-    proc = Processor(cfg, FakeTranscriber("requesting the canteen"), sender=lambda b, t: sent.append(t))
+    proc = make_processor(cfg, db, "requesting the canteen", sent)
     proc.process(load_call(write_call(cfg.capture_dir, "a", talkgroup=9999), cfg))
     proc.process(load_call(write_call(cfg.capture_dir, "b", length=0.5), cfg))
-    assert sent == []
+    assert sent == [] and db.recent_calls() == []
 
 
-def test_watcher_processes_new_calls_once_and_skips_backlog(cfg):
+def test_watcher_processes_new_calls_once_and_skips_backlog(cfg, db):
     sent = []
-    cfg.talkgroups = {}  # transcribe everything
     old = write_call(cfg.capture_dir, "old")
     past = time.time() - 3600
     os.utime(old, (past, past))
-    proc = Processor(cfg, FakeTranscriber("requesting the canteen"), sender=lambda b, t: sent.append(t))
+    proc = make_processor(cfg, db, "requesting the canteen", sent)
     w = Watcher(cfg, proc)
     write_call(cfg.capture_dir, "new")
     w.scan_once()
     w.scan_once()
     assert len(sent) == 1
+    assert db.get_meta("last_call") is not None
     # A restarted watcher must not re-alert.
     Watcher(cfg, proc).scan_once()
     assert len(sent) == 1

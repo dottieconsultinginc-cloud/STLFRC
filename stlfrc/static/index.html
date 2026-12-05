@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>STLFRC Incidents</title>
+<link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
+<style>
+:root {
+  --bg: #f6f7f9; --panel: #ffffff; --text: #1b1f24; --muted: #5f6b7a; --line: #e2e6eb;
+  --accent: #c62828; --l1: #1e6fd9; --l2: #ef6c00; --l3: #c62828; --canteen: #7b3fbf;
+  --ok: #2e7d32; --warn: #b26a00; --chip: #eef1f5;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #111417; --panel: #1a1f24; --text: #e8ecf0; --muted: #9aa6b2; --line: #2b323a;
+    --chip: #252c33; --l1: #5b9cff; --l2: #ffa040; --l3: #ff5a52; --canteen: #b98aff; --ok: #66bb6a; --warn: #ffb74d; }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+  font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+header { display: flex; align-items: center; gap: 12px; padding: 10px 16px; background: var(--panel);
+  border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+header h1 { font-size: 17px; margin: 0; white-space: nowrap; }
+header h1 span { color: var(--accent); }
+.status { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; padding: 3px 10px;
+  border-radius: 999px; background: var(--chip); color: var(--muted); }
+.status .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.status.ok .dot { background: var(--ok); } .status.bad { color: var(--warn); } .status.bad .dot { background: var(--warn); }
+.spacer { flex: 1; }
+.menu { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--muted); }
+button, select { font: inherit; font-size: 13px; color: var(--text); background: var(--chip); border: 1px solid var(--line);
+  border-radius: 8px; padding: 6px 10px; cursor: pointer; }
+a { color: var(--l1); }
+.filters { display: flex; gap: 8px; padding: 8px 16px; background: var(--panel); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+main { display: grid; grid-template-columns: 380px 1fr; height: calc(100% - 100px); min-height: 0; }
+#side { overflow-y: auto; border-right: 1px solid var(--line); background: var(--panel); min-height: 0; }
+#map { min-height: 0; }
+.empty { padding: 24px 16px; color: var(--muted); }
+.item { padding: 12px 16px; border-bottom: 1px solid var(--line); cursor: pointer; display: grid; grid-template-columns: 12px 1fr auto; gap: 10px; }
+.item:hover, .item.sel { background: var(--chip); }
+.item.old { opacity: .55; }
+.lvl { width: 12px; height: 12px; border-radius: 50%; margin-top: 4px; background: var(--l1); }
+.lvl.l2 { background: var(--l2); } .lvl.l3 { background: var(--l3); } .lvl.canteen { background: var(--canteen); }
+.item h3 { margin: 0; font-size: 15px; }
+.item .addr { color: var(--text); }
+.item .meta, .ago { color: var(--muted); font-size: 13px; }
+.tag { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; margin-right: 4px;
+  background: var(--chip); color: var(--muted); text-transform: uppercase; letter-spacing: .02em; }
+.tag.canteen { background: var(--canteen); color: #fff; } .tag.l3 { background: var(--l3); color: #fff; } .tag.l2 { background: var(--l2); color: #fff; }
+#detail { padding: 16px; }
+#detail .back { margin-bottom: 12px; }
+#detail h2 { margin: 4px 0; font-size: 19px; }
+#detail .sub { color: var(--muted); margin-bottom: 10px; }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0; }
+.chip { font-size: 12px; padding: 2px 8px; border-radius: 6px; background: var(--chip); }
+.section { margin-top: 16px; font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.call { padding: 10px 0; border-bottom: 1px solid var(--line); }
+.call .t { font-size: 12px; color: var(--muted); }
+.call .x { margin: 4px 0; }
+.call mark { background: #ffe08a; color: #000; border-radius: 3px; padding: 0 2px; }
+audio { width: 100%; height: 34px; }
+.resp { font-size: 14px; padding: 4px 0; }
+.note { font-size: 12px; color: var(--muted); margin-top: 16px; }
+.legend { background: var(--panel); color: var(--text); padding: 8px 10px; border-radius: 8px; font-size: 12px; line-height: 1.7;
+  box-shadow: 0 1px 4px rgba(0,0,0,.25); }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
+.pin { width: 22px; height: 22px; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.35), 0 2px 6px rgba(0,0,0,.35);
+  display: flex; align-items: center; justify-content: center; font-size: 11px; }
+.pin.old { opacity: .5; }
+.pin.big { width: 30px; height: 30px; font-size: 14px; }
+.pin.pulse { animation: pulse 1.6s infinite; }
+@keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(198,40,40,.6); } 70% { box-shadow: 0 0 0 12px rgba(198,40,40,0); } 100% { box-shadow: 0 0 0 0 rgba(198,40,40,0); } }
+@media (max-width: 760px) {
+  main { grid-template-columns: 1fr; grid-template-rows: 45vh auto; height: auto; }
+  #map { order: 1; height: 45vh; } #side { order: 2; border-right: 0; overflow: visible; }
+  header, .filters { padding-left: 16px; padding-right: 16px; }
+}
+</style>
+</head>
+<body>
+<header>
+  <h1><span>●</span> STLFRC Incidents</h1>
+  <div id="status" class="status"><span class="dot"></span><span id="statusText">Connecting…</span></div>
+  <div class="spacer"></div>
+  <div class="menu">
+    <span id="who"></span>
+    <button id="testBtn" hidden>Send test alert</button>
+    <a id="logout" href="/logout" hidden>Sign out</a>
+  </div>
+</header>
+<div class="filters">
+  <select id="fArea" aria-label="Area"><option value="">All areas</option></select>
+  <select id="fLevel" aria-label="Show">
+    <option value="2">Significant only</option>
+    <option value="1" selected>All dispatches</option>
+    <option value="canteen">Canteen/rehab only</option>
+  </select>
+  <select id="fHours" aria-label="Time range">
+    <option value="3">Last 3 hours</option>
+    <option value="12" selected>Last 12 hours</option>
+    <option value="24">Last 24 hours</option>
+    <option value="72">Last 3 days</option>
+  </select>
+</div>
+<main>
+  <section id="side"><div id="list"></div><div id="detail" hidden></div></section>
+  <div id="map"></div>
+</main>
+<script src="/static/vendor/leaflet/leaflet.js"></script>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const ago = t => { const m = Math.floor((Date.now()/1000 - t)/60);
+  return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.floor(m/60)} hr ${m%60} min ago` : `${Math.floor(m/1440)} d ago`; };
+const clock = t => new Date(t*1000).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"});
+const isCanteen = i => i.flags.includes("canteen") || i.flags.includes("rehab");
+const cls = i => isCanteen(i) ? "canteen" : i.level >= 3 ? "l3" : i.level >= 2 ? "l2" : "l1";
+const label = i => isCanteen(i) ? "Canteen requested" : i.level >= 3 ? "Multiple alarm" : i.level >= 2 ? "Working" : "Dispatched";
+const color = c => getComputedStyle(document.documentElement).getPropertyValue(`--${c}`).trim();
+
+let state = { incidents: [], selected: null, me: null };
+const map = L.map("map", { zoomControl: true }).setView([38.58, -90.42], 10);
+L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+  { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(map);
+const layer = L.layerGroup().addTo(map);
+const legend = L.control({ position: "bottomright" });
+legend.onAdd = () => { const d = L.DomUtil.create("div", "legend");
+  d.innerHTML = `<div><i style="background:${color("canteen")}"></i>Canteen / rehab</div><div><i style="background:${color("l3")}"></i>Multiple alarm</div>
+  <div><i style="background:${color("l2")}"></i>Working incident</div><div><i style="background:${color("l1")}"></i>Dispatched</div>`; return d; };
+legend.addTo(map);
+
+async function api(path, opts) {
+  const r = await fetch(path, opts);
+  if (r.status === 401) { location.href = "/login?next=" + encodeURIComponent(location.search.slice(1)); throw new Error("signin"); }
+  if (!r.ok) throw new Error(await r.text());
+  return r.json();
+}
+
+function filters() {
+  const lv = $("#fLevel").value;
+  return { area: $("#fArea").value, hours: $("#fHours").value, level: lv };
+}
+
+async function loadIncidents() {
+  const f = filters();
+  const q = new URLSearchParams({ hours: f.hours, area: f.area, min_level: f.level === "canteen" ? 0 : f.level });
+  const data = await api(`/api/incidents?${q}`);
+  let list = data.incidents;
+  if (f.level === "canteen") list = list.filter(isCanteen);
+  state.incidents = list;
+  const sel = $("#fArea"), cur = sel.value;
+  if (sel.options.length - 1 !== data.areas.length) {
+    sel.innerHTML = `<option value="">All areas</option>` + data.areas.map(a => `<option>${esc(a)}</option>`).join("");
+    sel.value = cur;
+  }
+  render();
+}
+
+function render() {
+  layer.clearLayers();
+  const list = state.incidents;
+  for (const i of list) {
+    if (i.lat == null) continue;
+    const c = cls(i);
+    const sz = isCanteen(i) ? 30 : 22;
+    const icon = L.divIcon({ className: "", iconSize: [sz, sz],
+      html: `<div class="pin ${isCanteen(i) ? "big" : ""} ${i.active ? "" : "old"} ${i.active && c !== "l1" ? "pulse" : ""}" style="background:${color(c)}">${isCanteen(i) ? "☕" : ""}</div>` });
+    L.marker([i.lat, i.lon], { icon, title: `${i.type} – ${i.address || ""}`, zIndexOffset: i.level * 100 + (isCanteen(i) ? 500 : 0) })
+      .on("click", () => select(i.id)).addTo(layer);
+  }
+  if (state.selected) return;
+  $("#list").innerHTML = list.length ? list.map(i => `
+    <div class="item ${i.active ? "" : "old"}" data-id="${i.id}">
+      <div class="lvl ${cls(i)}"></div>
+      <div>
+        <h3>${esc(i.type)}</h3>
+        <div class="addr">${esc(i.address || "Location unknown")}${i.municipality ? ", " + esc(i.municipality) : ""}</div>
+        <div class="meta"><span class="tag ${cls(i)}">${label(i)}</span>${esc(i.area)}${i.lat == null && i.address ? " · not mapped" : ""}
+          ${i.responses.length ? ` · ${i.responses.length} responding` : ""}</div>
+      </div>
+      <div class="ago">${ago(i.last_time)}</div>
+    </div>`).join("") : `<div class="empty">No incidents in this time range.<br>The list updates on its own.</div>`;
+  document.querySelectorAll(".item").forEach(el => el.onclick = () => select(+el.dataset.id));
+}
+
+function highlight(text) {
+  return esc(text).replace(/\b(canteen|can teen|rehab|working (?:\w+ )?fire|fire showing|(?:second|third|fourth|2nd|3rd|4th)[ -]alarm)\b/gi, "<mark>$1</mark>");
+}
+
+async function select(id, pan = true) {
+  state.selected = id;
+  history.replaceState(null, "", `?i=${id}`);
+  const { incident: i, calls } = await api(`/api/incidents/${id}`);
+  if (pan && i.lat != null) map.setView([i.lat, i.lon], Math.max(map.getZoom(), 14));
+  $("#list").hidden = true;
+  const d = $("#detail"); d.hidden = false;
+  d.innerHTML = `
+    <button class="back">← All incidents</button>
+    <div><span class="tag ${cls(i)}">${label(i)}</span>${i.active ? "" : '<span class="tag">Inactive</span>'}</div>
+    <h2>${esc(i.type)}</h2>
+    <div class="sub">${esc(i.address || "Location unknown")}${i.municipality ? ", " + esc(i.municipality) : ""} · ${esc(i.area)}<br>
+      First heard ${clock(i.first_time)} · last update ${ago(i.last_time)}</div>
+    ${i.units.length ? `<div class="chips">${i.units.map(u => `<span class="chip">${esc(u)}</span>`).join("")}</div>` : ""}
+    ${i.lat != null ? `<a href="https://www.google.com/maps/dir/?api=1&destination=${i.lat},${i.lon}" target="_blank" rel="noopener">Directions ↗</a>` : ""}
+    ${i.responses.length ? `<div class="section">Canteen members responding</div>` + i.responses.map(r =>
+      `<div class="resp">✅ ${esc(r.name)}${r.eta ? ` – ETA ${r.eta} min` : ""} <span class="ago">${ago(r.time)}</span></div>`).join("") : ""}
+    <div class="section">Radio traffic</div>
+    ${calls.map(c => `<div class="call"><div class="t">${clock(c.time)} · ${esc(c.tg)}</div>
+      <div class="x">${highlight(c.text) || "<em>(no speech detected)</em>"}</div>
+      ${c.audio ? `<audio controls preload="none" src="${esc(c.audio)}"></audio>` : ""}</div>`).join("")}
+    <p class="note">Transcripts are automatic and can be wrong. Play the audio before acting on an alert.</p>`;
+  d.querySelector(".back").onclick = back;
+  render();
+}
+
+function back() {
+  state.selected = null; history.replaceState(null, "", "/");
+  $("#detail").hidden = true; $("#list").hidden = false; render();
+}
+
+async function loadStatus() {
+  try {
+    const s = await api("/api/status");
+    const el = $("#status");
+    el.className = "status " + (s.ok ? "ok" : "bad");
+    $("#statusText").textContent = s.last_call ? (s.ok ? `Scanner OK · last call ${ago(s.last_call)}` : `Scanner quiet · last call ${ago(s.last_call)}`) : "Scanner not reporting";
+  } catch (e) {}
+}
+
+async function init() {
+  state.me = await api("/api/me");
+  if (state.me.auth) { $("#who").textContent = state.me.name; $("#logout").hidden = false; }
+  if (state.me.admin) {
+    const b = $("#testBtn"); b.hidden = false;
+    b.onclick = async () => { if (!confirm("Post a test message to the GroupMe group?")) return;
+      try { await api("/api/test-alert", { method: "POST" }); alert("Test alert sent."); } catch (e) { alert("Failed: " + e.message); } };
+  }
+  for (const id of ["#fArea", "#fLevel", "#fHours"]) $(id).onchange = () => { back(); loadIncidents(); };
+  await loadIncidents();
+  loadStatus();
+  const want = new URLSearchParams(location.search).get("i");
+  if (want) select(+want);
+  else { const pts = state.incidents.filter(i => i.lat != null).map(i => [i.lat, i.lon]);
+    if (pts.length) map.fitBounds(pts, { padding: [40, 40], maxZoom: 13 }); }
+  const es = new EventSource("/api/events");
+  es.onmessage = () => { loadIncidents(); loadStatus(); if (state.selected) select(state.selected, false); };
+  setInterval(() => { render(); loadStatus(); }, 60000);
+}
+init().catch(e => { if (e.message !== "signin") $("#list").innerHTML = `<div class="empty">Couldn't load incidents: ${esc(e.message)}</div>`; });
+</script>
+</body>
+</html>

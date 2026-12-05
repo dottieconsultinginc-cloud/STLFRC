@@ -1,8 +1,7 @@
-"""Decide whether a transcribed call should trigger an alert."""
+"""Match transcripts against the alert rules in config.toml."""
 
 from __future__ import annotations
 
-import time
 from dataclasses import dataclass
 
 from .config import Rule
@@ -12,6 +11,8 @@ from .config import Rule
 class Match:
     rule: str
     phrase: str
+    level: int = 2
+    flag: str | None = None
 
 
 def find_matches(text: str, talkgroup: int, rules: list[Rule]) -> list[Match]:
@@ -22,26 +23,6 @@ def find_matches(text: str, talkgroup: int, rules: list[Rule]) -> list[Match]:
         for pat in rule.patterns:
             m = pat.search(text)
             if m:
-                matches.append(Match(rule=rule.name, phrase=m.group(0)))
+                matches.append(Match(rule=rule.name, phrase=m.group(0), level=rule.level, flag=rule.flag))
                 break
     return matches
-
-
-class Cooldown:
-    """Suppress repeat alerts for the same rule on the same talkgroup."""
-
-    def __init__(self, seconds: int, clock=time.monotonic):
-        self.seconds = seconds
-        self.clock = clock
-        self._last: dict[tuple[str, int], float] = {}
-
-    def allow(self, rule: str, talkgroup: int) -> bool:
-        if self.seconds <= 0:
-            return True
-        now = self.clock()
-        key = (rule, talkgroup)
-        last = self._last.get(key)
-        if last is not None and now - last < self.seconds:
-            return False
-        self._last[key] = now
-        return True

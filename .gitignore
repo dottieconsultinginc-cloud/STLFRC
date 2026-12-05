@@ -12,3 +12,7 @@ env
 # Recorded audio
 *.m4a
 *.wav
+dev.toml
+*.db
+*.db-wal
+*.db-shm
