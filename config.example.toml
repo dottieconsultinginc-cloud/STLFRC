@@ -27,6 +27,14 @@ cooldown_seconds = 120
 # Optional: if the audio folder is served over the web, alerts include a link
 audio_base_url = ""
 
+[health]
+# Post "Scanner offline?" to GroupMe if no radio traffic is heard for this
+# long (0 disables). Fire dispatch across these talkgroups is rarely quiet
+# this long, even overnight; raise it if you get false warnings.
+silence_minutes = 45
+# Daily "scanner OK" check-in, local time HH:MM ("" disables)
+heartbeat_time = "08:00"
+
 # Talkgroups to transcribe (decimal ID = display name), from the SLATER
 # system on RadioReference (sid 1085). These are CANDIDATES: comment out any
 # line you don't care about by putting # in front of it. Leave the table empty

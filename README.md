@@ -85,6 +85,27 @@ journalctl -u stlfrc -f
 
 The log shows every transcription, which is handy for tuning rules.
 
+Set the computer's time zone to Central so the daily check-in is on time:
+
+```bash
+sudo timedatectl set-timezone America/Chicago
+```
+
+## Knowing it's working
+
+The goal is that nobody has to sit on a scanner, so the system reports on itself
+in GroupMe (settings in `[health]` in `config.toml`):
+
+- **Offline warning:** if no radio traffic is heard for 45 minutes, it posts
+  "⚠️ Scanner offline?" so someone can cover manually, and "✅ Scanner back
+  online" when traffic returns. This catches a dead SDR, a crashed program or a
+  power or internet outage, as long as the alert can still get out.
+- **Daily check-in** at 08:00: "Daily scanner check-in: ✅ OK. Heard 412 calls
+  and sent 3 alerts…" If that message doesn't arrive, something is wrong.
+
+Before retiring the human listener, run both side by side for a few weeks and
+note any call the system missed.
+
 ## Commands
 
 | Command | What it does |
@@ -113,5 +134,6 @@ pytest
 
 - Web page with recent calls, transcripts, audio playback, and a test button
 - Tone-out (two-tone / QC-II) detection, if dispatch tones the canteen
-- Backup alert channel (SMS or push) and a daily "still alive" heartbeat
+- Backup alert channel (SMS or push)
+- External uptime check, so an alert still goes out if the whole box or its internet is down
 - Pull incident addresses from CAD if access becomes available

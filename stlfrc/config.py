@@ -29,6 +29,8 @@ class Config:
     cooldown_seconds: int = 120
     audio_base_url: str = ""  # optional public URL prefix for clip links
     min_call_seconds: float = 1.0
+    silence_minutes: int = 45
+    heartbeat_time: str = "08:00"
 
 
 def load_config(path: str | Path) -> Config:
@@ -42,6 +44,7 @@ def load_config(path: str | Path) -> Config:
     tr = raw.get("trunk_recorder", {})
     wh = raw.get("whisper", {})
     al = raw.get("alerts", {})
+    he = raw.get("health", {})
 
     talkgroups = {int(k): v for k, v in raw.get("talkgroups", {}).items()}
 
@@ -67,4 +70,6 @@ def load_config(path: str | Path) -> Config:
         cooldown_seconds=int(al.get("cooldown_seconds", 120)),
         audio_base_url=al.get("audio_base_url", ""),
         min_call_seconds=float(tr.get("min_call_seconds", 1.0)),
+        silence_minutes=int(he.get("silence_minutes", 45)),
+        heartbeat_time=he.get("heartbeat_time", "08:00"),
     )

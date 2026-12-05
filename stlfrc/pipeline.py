@@ -110,9 +110,10 @@ class Processor:
 class Watcher:
     """Polls the capture directory for new calls. Survives restarts via a state file."""
 
-    def __init__(self, config: Config, processor: Processor, poll_seconds: float = 1.0):
+    def __init__(self, config: Config, processor: Processor, poll_seconds: float = 1.0, health=None):
         self.config = config
         self.processor = processor
+        self.health = health
         self.poll_seconds = poll_seconds
         self.seen: set[str] = set()
         if config.state_file.exists():
@@ -134,10 +135,15 @@ class Watcher:
             call = load_call(json_path, self.config)
             if call is None:
                 continue
+            alerted = False
             try:
-                self.processor.process(call)
+                alerted = self.processor.process(call) is not None
             except Exception:
                 log.exception("Error processing %s", json_path)
+            if self.health:
+                # Any recorded call proves the radio chain is alive, even on
+                # talkgroups we don't transcribe.
+                self.health.record_call(alerted)
             self._mark(key)
             handled += 1
         return handled
@@ -151,4 +157,6 @@ class Watcher:
         log.info("Watching %s", self.config.capture_dir)
         while True:
             self.scan_once()
+            if self.health:
+                self.health.check()
             time.sleep(self.poll_seconds)

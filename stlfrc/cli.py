@@ -55,9 +55,11 @@ def main(argv: list[str] | None = None) -> int:
         _print_matches(find_matches(text, args.talkgroup, cfg.rules))
         return 0
 
+    from .health import Health
     from .pipeline import Processor, Watcher
 
-    Watcher(cfg, Processor(cfg, transcriber)).run()
+    health = Health(cfg.groupme_bot_id, cfg.silence_minutes, cfg.heartbeat_time)
+    Watcher(cfg, Processor(cfg, transcriber), health=health).run()
     return 0
 
 
